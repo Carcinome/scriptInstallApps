@@ -6,7 +6,8 @@ Outil 100 % Python (bibliothèque standard uniquement, aucune dépendance à ins
 
 | Fichier | Contenu |
 |---|---|
-| [INSTALL.md](INSTALL.md) | Procédure complète : construire le bundle, le déployer, vérifier, pièges connus |
+| [how_to_use.md](how_to_use.md) | Mode d'emploi express pour un utilisateur, en deux parties : bundle complet (poste neuf : copier, lancer, créer un compte) et LibreOffice seulement (poste déjà utilisé) (aussi en [PDF](how_to_use.pdf)) |
+| [INSTALL.md](INSTALL.md) | Procédure complète : construire le bundle, le transférer, l'installer, le vérifier, traiter un poste déjà déployé, jeu de validation, pièges connus (aussi en [PDF](INSTALL.pdf)) |
 | [DOCUMENTATION.md](DOCUMENTATION.md) | Référence de chaque fonction : syntaxe, utilité, exemple, erreurs à éviter, pourquoi (aussi en [PDF](DOCUMENTATION.pdf)) |
 
 ## Démarrage rapide
@@ -23,8 +24,8 @@ sudo python3 install.py /chemin/vers/bundle_install.tar.gz
 
 1. **Déploiement du bundle** : l'archive est extraite et `opt/install/{libreoffice,rpms,desktop,java}` est vidé puis recopié (aucun mélange avec un ancien bundle).
 2. **LibreOffice** : vérification SHA256, installation dans sa propre transaction `dnf`, puis contrôle avec `rpm -q`.
-3. **RPM habituels** : vérification SHA256, puis `dnf install` sans dépôts distants.
-4. **Java** : JDK Temurin copié dans `/opt/java/<version>`, `JAVA_HOME` et `PATH` posés pour tous les comptes.
+3. **RPM habituels** : vérification SHA256, puis `dnf install` sans dépôts distants. Pour ces deux lots, les fichiers plus anciens qu'un paquet déjà installé sont écartés automatiquement (poste déployé avec un ancien bundle).
+4. **Java** : JDK Temurin copié dans `/opt/java/<version>` (liens symboliques conservés), `JAVA_HOME` et `PATH` posés pour tous les comptes.
 5. **Politique de mot de passe** : `pwquality.conf` assoupli (voir plus bas pour l'exception OpenSCAP).
 6. **Raccourcis** : `.desktop` copiés dans `/usr/share/applications/` (chmod 644).
 7. **Extensions GNOME** : activées par défaut pour tous les comptes (dconf).
@@ -54,7 +55,7 @@ Chaque brique peut tourner indépendamment, sans passer par `install.py` :
 | Commande | Usage |
 |---|---|
 | `sudo python3 accounts.py` | Créer un compte (prompts interactifs) |
-| `sudo python3 libreoffice_setup.py [dossier]` | Installer LibreOffice seul, par exemple sur un poste déjà déployé |
+| `sudo python3 libreoffice_setup.py [dossier]` | Installer LibreOffice seul, par exemple sur un poste déjà déployé (pack autonome : voir `INSTALL.md`, paragraphe 6). Ne jamais lancer `install.py` sur un poste en production |
 | `sudo python3 rpm_installer.py dossier` | Vérifier et installer n'importe quel dossier de RPM (avec son `SHA256SUMS`) |
 | `sudo python3 deploy_bundle.py bundle.tar.gz` | Déployer le bundle sans lancer l'installation |
 

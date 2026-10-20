@@ -223,7 +223,8 @@ print(sortie)  # stdout de dnf : liste des paquets installés, tailles, etc.
 
 **Erreurs à ne pas faire**
 - Ajouter `--allowerasing` sans comprendre pourquoi `dnf` en a besoin : ce flag autorise `dnf` à **désinstaller** des paquets déjà présents pour résoudre la transaction. Si le dossier `rpm_dir` contient des doublons de composants système (mauvaise version d'une lib déjà installée), `dnf` peut proposer de désinstaller des paquets protégés (`dnf`, `yum` eux-mêmes) — signe qu'il faut nettoyer le lot de RPM, pas forcer le flag. Voir l'incident documenté dans `INSTALL.md`.
-- Ajouter `--alldeps` au moment du **téléchargement** (`dnf download`) depuis un dépôt **en ligne** : ce flag force le téléchargement de **toutes** les dépendances, y compris celles déjà satisfaites localement, et va chercher la dernière version disponible sur le dépôt distant — ce qui peut ramener des centaines de paquets système non désirés (`oraclelinux-release` compris). `install_rpms` elle-même n'a pas ce problème (elle ne télécharge rien), mais le lot qu'on lui donne doit avoir été construit sans `--alldeps` depuis un dépôt en ligne. Exception : le lot LibreOffice est téléchargé avec `--alldeps` depuis l'**ISO 9.6** montée en dépôt local, dont les versions sont exactement celles de l'OS vierge.
+- Construire un lot avec `dnf download --alldeps` depuis les dépôts **en ligne** : ce flag force le téléchargement de **toutes** les dépendances, y compris celles déjà satisfaites localement, et va chercher la dernière version disponible sur le dépôt distant — ce qui ramène des centaines de paquets plus récents que l'OS de base (`oraclelinux-release` 9.7 ou 9.8 compris) et provoque les conflits `dnf` déjà vus. `install_rpms` elle-même ne télécharge rien et n'a pas ce problème. Les **deux** lots du bundle sont téléchargés avec `--alldeps`, mais à partir de l'**ISO 9.6** montée en dépôt local (plus EPEL pour `inotify-tools`), tous les dépôts en ligne `ol9_*` étant désactivés : leurs versions sont alors exactement celles de l'OS vierge. Voir `INSTALL.md`.
+- Attendre un affichage pendant l'installation : `capture_output=True` met la sortie de `dnf` de côté, on ne la voit qu'en cas d'erreur. Le terminal paraît figé plusieurs minutes, c'est normal ; la ligne `Ignoré, version plus récente déjà installée` est la seule qui s'affiche en cours de route.
 
 **Usage en ligne de commande**
 `rpm_installer.py` peut aussi se lancer seul sur n'importe quel dossier de RPM (avec son `SHA256SUMS`), sans passer par `main.py` :
@@ -318,7 +319,8 @@ sudo python3 libreoffice_setup.py [/chemin/vers/dossier_rpm]
 Sans argument, le dossier par défaut est utilisé. Plus d'un argument affiche l'usage et s'arrête.
 
 **Erreurs à ne pas faire**
-- Lancer ce script sur un poste déjà déployé sans essai à blanc préalable (`dnf install --assumeno ...`, voir `INSTALL.md`) : le lot vient de l'ISO 9.6, alors que ces postes ont reçu quelques paquets plus récents. Il faut s'assurer que `dnf` ne propose aucun `Removing` ni `Downgrading`.
+- Lancer ce script sur un poste déjà déployé sans y réfléchir : le lot vient de l'ISO 9.6, alors que ces postes ont reçu quelques paquets plus récents avec l'ancien bundle (par exemple `tzdata-java` 2026b contre 2025a dans le lot). `install_rpms` écarte automatiquement les fichiers qui rétrograderaient un paquet installé (voir `filter_older_than_installed`), mais un essai à blanc reste prudent (`dnf install --assumeno ...`, voir `INSTALL.md`) : aucune ligne `Removing` ni `Downgrading` ne doit apparaître. Il n'y a pas de snapshot sur un poste physique : `sudo dnf history undo <numéro>` défait la transaction si besoin.
+- Attendre un affichage : comme `install_rpms`, cette installation reste silencieuse plusieurs minutes.
 - Le copier seul sur un poste : il importe `rpm_installer.py`, donc les deux fichiers doivent être dans le même dossier.
 
 **Pourquoi ainsi**
@@ -546,6 +548,8 @@ enable_extensions(["dash-to-dock@micxgx.gmail.com"])
 ```
 
 **Erreurs à ne pas faire**
+- Vérifier le résultat avec `dconf read /org/gnome/shell/enabled-extensions` sur un compte **déjà utilisé** : la base système ne fournit que des valeurs **par défaut**, un compte qui a déjà son propre réglage le garde et `dconf read` affichera ce réglage, pas le nôtre. Le vrai test est un compte **neuf** : après sa première connexion, `gnome-extensions list --enabled` doit lister toutes les extensions de la config.
+- Mettre un identifiant d'extension inventé ou mal copié : dconf l'accepte sans erreur et rien ne s'active. Comparer avec `gnome-extensions list` sur une machine qui a ces extensions.
 - Appeler les fonctions internes (`ensure_dconf_profile`, `write_extensions_profile`, `apply_dconf`) directement depuis `main.py` au lieu de passer par `enable_extensions` : ça marche techniquement, mais ça duplique l'ordre d'appel dans deux fichiers différents — si l'ordre doit changer un jour, il faudrait penser à le corriger aux deux endroits.
 
 **Pourquoi ainsi**
@@ -631,6 +635,8 @@ configure_java_env("/opt/java/8.0.392-tem")
 
 **Erreurs à ne pas faire**
 - S'attendre à ce que `java -version` fonctionne immédiatement dans le terminal **courant** juste après avoir lancé `main.py` : `/etc/profile.d/*.sh` n'est lu qu'au **login** d'une session shell (login shell). Un terminal déjà ouvert avant le run du script ne verra pas la variable tant qu'on n'a pas ouvert une nouvelle session (ou fait `source /etc/profile.d/java.sh` manuellement dans ce terminal précis).
+- Croire que « le Java du système » est unique. Après installation il y a **trois** Java sur un poste : le Temurin de `/opt/java` (posé ici), le `java-1.8.0-openjdk-headless` du lot RPM, et un `java-17-openjdk-headless` **tiré par LibreOffice**. `/usr/bin/java` est géré par le système `alternatives`, qui choisit en mode automatique la plus haute priorité (donc le 17). Mais comme ce script place `$JAVA_HOME/bin` **en tête du `PATH`** dans `/etc/profile.d`, une session de connexion ou une session graphique GNOME obtient le Temurin, alors qu'un service systemd, une tâche cron ou un chemin `/usr/bin/java` en dur obtient celui des alternatives. Pour fixer une version précise, passer par `sudo alternatives --config java`, ou la choisir dans l'appli.
+- Utiliser le Java RPM `-headless` pour une application à interface graphique : « headless » veut dire sans les bibliothèques d'affichage (X11, AWT, Swing), il lève `java.awt.HeadlessException` dès qu'on ouvre une fenêtre. Le Temurin, JDK complet, n'a pas cette limite.
 - Ajouter un `source /etc/profile.d/java.sh` dans le script Python en pensant que ça propagera la variable aux futures sessions des utilisateurs : un `subprocess.run(["source", ...])` (ou même un appel shell) ne changerait que l'environnement du sous-process lancé, jamais celui des sessions d'autres utilisateurs, présentes ou futures. C'est un piège classique en scripting shell/Python : chaque process a son propre environnement, hérité par ses enfants mais jamais partagé "vers le haut" ou "sur le côté".
 
 **Pourquoi ainsi**
@@ -730,7 +736,7 @@ DESTINATIONS: dict[str, str] = {
 Fait correspondre chaque sous-dossier attendu dans l'archive (`opt/install/<clé>/`) à son dossier de destination final sur la machine cible.
 
 **Pourquoi ainsi**
-Un dict plutôt que trois variables séparées (`RPMS_DEST`, `DESKTOP_DEST`, `JAVA_DEST`) : `deploy_bundle` peut boucler dessus (`for nom_dossier, destination in DESTINATIONS.items()`) au lieu de répéter trois fois le même bloc de code pour chaque dossier.
+Un dict plutôt que quatre variables séparées (`LIBREOFFICE_DEST`, `RPMS_DEST`, `DESKTOP_DEST`, `JAVA_DEST`) : `deploy_bundle` peut boucler dessus (`for nom_dossier, destination in DESTINATIONS.items()`) au lieu de répéter quatre fois le même bloc de code. Ajouter un dossier au bundle revient à ajouter une ligne ici.
 
 ---
 
@@ -742,11 +748,12 @@ deploy_bundle(archive_path: str) -> None
 ```
 
 **Utilité**
-Extrait l'archive tar (compressée ou non, peu importe l'extension) dans un dossier temporaire, puis pour chacun des trois sous-dossiers de `DESTINATIONS` : supprime la destination si elle existe déjà, puis copie fraîchement depuis l'extraction. Nettoie le dossier temporaire à la fin, même en cas d'erreur.
+Extrait l'archive tar (compressée ou non, peu importe l'extension) dans un dossier temporaire, puis pour chacun des quatre sous-dossiers de `DESTINATIONS` : supprime la destination si elle existe déjà, puis copie fraîchement depuis l'extraction. Nettoie le dossier temporaire à la fin, même en cas d'erreur. Le dossier `libreoffice` est **obligatoire** : un bundle qui ne l'a pas échoue tout de suite avec une erreur claire, au lieu de passer en silence.
 
 **Exemple**
 ```python
 deploy_bundle("/root/bundle_install.tar.gz")
+# opt/install/libreoffice/ -> /opt/install/libreoffice
 # opt/install/rpms/ -> /opt/install/rpms
 # opt/install/desktop/ -> /opt/install/desktop
 # opt/install/java/ -> /opt/install/java
@@ -832,7 +839,7 @@ if hardening_profile in ("", "none"):
 `os.environ.get("NOM", "valeur_par_défaut")` lit une variable d'environnement sans planter si elle n'existe pas : elle renvoie alors la valeur par défaut (ici `"none"`).
 
 **Erreurs à ne pas faire**
-- Changer l'ordre des appels sans réfléchir aux dépendances entre étapes. LibreOffice passe en premier parce que ses RPM viennent de l'ISO 9.6 et collent à l'OS vierge : l'installer après les RPM habituels, qui peuvent mettre à jour certaines bibliothèques, ré-ouvrirait un risque de conflit.
+- Changer l'ordre des appels sans le retester. LibreOffice passe en premier, dans sa propre transaction `dnf` : c'est l'ordre validé sur machine neuve. Les deux lots viennent désormais de l'ISO 9.6 (et d'EPEL pour `inotify-tools`) et partagent quelques paquets identiques (`lua`, `tzdata-java`...), ce qui est sans effet en deux transactions successives, mais ferait échouer `dnf` s'ils étaient donnés ensemble dans une seule commande (« cannot install both »).
 - Lancer sans `sudo` : chaque sous-fonction vérifie `os.geteuid() != 0` et lève une `PermissionError` dès la première étape concernée (l'échec est rapide et clair, mais autant lancer directement avec `sudo`).
 
 **Pourquoi ainsi**
